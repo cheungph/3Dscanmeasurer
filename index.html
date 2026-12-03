@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>S2 STEAM 3D Campus Viewer &amp; Tap-to-Measure (iPad Ready)</title>
+<style>
+  :root {
+    --bg: #0b1120;
+    --panel: rgba(15, 23, 42, 0.92);
+    --border: #334155;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --red: #f87171;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", sans-serif;
+    touch-action: none;
+  }
+  #canvasWrap { position: fixed; inset: 0; }
+  canvas { display: block; width: 100%; height: 100%; }
+
+  /* Top Bar */
+  .hud-top {
+    position: fixed; top: 10px; left: 10px; right: 10px; z-index: 10;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    pointer-events: none;
+  }
+  .hud-top > * { pointer-events: auto; }
+
+  .pill-bar {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 12px; padding: 6px 10px; backdrop-filter: blur(8px);
+  }
+  .title-text { font-size: 0.9rem; font-weight: 800; }
+  .sub-text { font-size: 0.72rem; color: var(--muted); }
+
+  .btn {
+    border: 1px solid var(--border); background: #1e293b; color: var(--text);
+    border-radius: 9px; padding: 8px 12px; font-size: 0.85rem; font-weight: 700;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    white-space: nowrap;
+  }
+  .btn:active { transform: scale(0.97); }
+  .btn.active { background: var(--accent); color: #082f49; border-color: var(--accent); }
+  .btn.green { background: var(--green); color: #064e3b; border-color: var(--green); }
+  .btn.amber { background: var(--amber); color: #451a03; border-color: var(--amber); }
+  .btn.danger { background: rgba(248,113,113,0.18); color: var(--red); border-color: var(--red); }
+
+  /* Bottom Measurement Card */
+  .hud-bottom {
+    position: fixed; bottom: 12px; left: 12px; right: 12px; z-index: 10;
+    display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px;
+    pointer-events: none;
+  }
+  .hud-bottom > * { pointer-events: auto; }
+
+  .measure-card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+    padding: 12px 16px; min-width: 280px; max-width: 460px; flex: 1;
+    backdrop-filter: blur(8px);
+  }
+  .m-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .m-status { font-size: 0.8rem; font-weight: 700; color: var(--accent); }
+  .m-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .m-box { background: rgba(30,41,59,0.85); border: 1px solid var(--border); border-radius: 9px; padding: 7px 8px; text-align: center; }
+  .m-box .lbl { font-size: 0.68rem; color: var(--muted); text-transform: uppercase; font-weight: 700; }
+  .m-box .val { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 1.15rem; font-weight: 800; color: var(--accent); margin-top: 2px; }
+  .m-box .cm { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.76rem; color: var(--green); font-weight: 700; }
+
+  /* Teacher Setup Drawer */
+  .drawer {
+    position: fixed; top: 64px; right: 12px; z-index: 20;
+    width: 320px; max-width: calc(100vw - 24px); max-height: calc(100vh - 84px); overflow-y: auto;
+    background: var(--panel); border: 1px solid var(--amber); border-radius: 14px;
+    padding: 14px; display: none; backdrop-filter: blur(10px);
+  }
+  .drawer.open { display: block; }
+  .drawer h3 { font-size: 0.95rem; color: var(--amber); margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
+  .step-box {
+    background: rgba(30,41,59,0.75); border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px; margin-bottom: 10px; font-size: 0.82rem;
+  }
+  .step-box strong { display: block; color: var(--text); margin-bottom: 4px; }
+  .step-box p { color: var(--muted); margin-bottom: 8px; line-height: 1.35; }
+  .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  input[type="number"] {
+    background: #0f172a; color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 7px 9px; font-size: 0.9rem; width: 92px; font-weight: 700;
+  }
+  textarea {
+    width: 100%; height: 78px; background: #0f172a; color: var(--green);
+    border: 1px solid var(--border); border-radius: 8px; padding: 6px;
+    font-family: ui-monospace, monospace; font-size: 0.72rem; margin-top: 6px;
+  }
+
+  /* Center Overlay for Loading / Local File */
+  .overlay {
+    position: fixed; inset: 0; z-index: 15;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(11,17,32,0.82); padding: 20px;
+  }
+  .overlay.hidden { display: none; }
+  .drop-card {
+    background: #111827; border: 2px dashed var(--accent); border-radius: 16px;
+    padding: 26px 24px; max-width: 440px; text-align: center;
+  }
+  .drop-card h2 { font-size: 1.15rem; margin-bottom: 8px; }
+  .drop-card p { font-size: 0.88rem; color: var(--muted); margin-bottom: 16px; line-height: 1.45; }
+  .toast {
+    position: fixed; top: 68px; left: 50%; transform: translateX(-50%); z-index: 30;
+    background: var(--green); color: #064e3b; font-weight: 800; font-size: 0.85rem;
+    padding: 8px 16px; border-radius: 999px; display: none;
+  }
+</style>
+</head>
+<body>
+
+<div id="canvasWrap"></div>
+<div id="toast" class="toast"></div>
+
+<!-- TOP HUD -->
+<div class="hud-top">
+  <div class="pill-bar">
+    <div>
+      <div class="title-text">🏫 S2 STEAM 3D Entrance Measurer</div>
+      <div class="sub-text" id="modelInfo">Waiting for .glb model...</div>
+    </div>
+  </div>
+
+  <div class="pill-bar">
+    <button class="btn active" id="btnOrbit" onclick="setMode('orbit')">🔄 Orbit</button>
+    <button class="btn" id="btnMeasure" onclick="setMode('measure')">📏 Tap to Measure</button>
+    <button class="btn" id="btnScale" onclick="toggleModelScale()">Scale 1:50</button>
+    <button class="btn" onclick="resetCamera()">🎯 Reset</button>
+    <button class="btn" onclick="document.getElementById('fileInput').click()">📂 Load .glb</button>
+    <button class="btn amber" onclick="toggleTeacherDrawer()">⚙ Setup</button>
+  </div>
+</div>
+
+<!-- BOTTOM MEASUREMENT HUD -->
+<div class="hud-bottom">
+  <div class="measure-card">
+    <div class="m-header">
+      <span class="m-status" id="measureStatus">Switch to "Tap to Measure", then tap Point A &amp; Point B on the model.</span>
+      <button class="btn danger" style="padding:4px 9px; font-size:0.75rem;" onclick="clearMeasure()">Clear</button>
+    </div>
+    <div class="m-grid">
+      <div class="m-box">
+        <div class="lbl">Direct 3D</div>
+        <div class="val" id="out3d">-- m</div>
+        <div class="cm" id="out3dCm">-- cm</div>
+      </div>
+      <div class="m-box">
+        <div class="lbl">Horizontal Width</div>
+        <div class="val" id="outHoriz">-- m</div>
+        <div class="cm" id="outHorizCm">-- cm</div>
+      </div>
+      <div class="m-box">
+        <div class="lbl">Vertical Height</div>
+        <div class="val" id="outVert">-- m</div>
+        <div class="cm" id="outVertCm">-- cm</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- TEACHER CALIBRATION DRAWER (3-CLICK LEVEL + 2-CLICK SCALE) -->
+<div class="drawer" id="teacherDrawer">
+  <h3>
+    ⚙ Teacher Calibration Mode
+    <button class="btn" style="padding:3px 8px; font-size:0.75rem;" onclick="toggleTeacherDrawer()">✕</button>
+  </h3>
+
+  <div class="step-box">
+    <strong>Step 1: Make Building Upright (Easiest: 2 Clicks!)</strong>
+    <p>Click <strong>"2-Click Upright"</strong>, then tap the <strong>BOTTOM</strong> and <strong>TOP</strong> of any vertical wall edge (e.g., the tall white corner or window column).</p>
+    <div class="row">
+      <button class="btn green" id="btnPickUp" onclick="startUpPick()">⬆️ 2-Click Upright (Wall)</button>
+      <button class="btn amber" id="btnPickLevel" onclick="startLevelPick()">📐 3-Click Floor</button>
+    </div>
+    <div class="row" style="margin-top:8px;">
+      <button class="btn" style="padding:5px 8px;" onclick="nudgeRot('x', 90)">Pitch +90°</button>
+      <button class="btn" style="padding:5px 8px;" onclick="nudgeRot('z', 90)">Roll +90°</button>
+      <button class="btn" style="padding:5px 8px;" onclick="flipUpsideDown()">↕ Flip 180°</button>
+    </div>
+    <div style="margin-top:8px; font-size:0.76rem; color:var(--muted);">
+      <div class="row" style="justify-content:space-between;"><span>Fine Pitch (X):</span><span id="lblFineX">0°</span></div>
+      <input type="range" id="slX" min="-45" max="45" step="0.5" value="0" style="width:100%;" oninput="applyFineSliders()">
+      <div class="row" style="justify-content:space-between;"><span>Fine Roll (Z):</span><span id="lblFineZ">0°</span></div>
+      <input type="range" id="slZ" min="-45" max="45" step="0.5" value="0" style="width:100%;" oninput="applyFineSliders()">
+      <div class="row" style="justify-content:space-between;"><span>Face Front (Yaw Y):</span><span id="lblFineY">0°</span></div>
+      <input type="range" id="slY" min="-180" max="180" step="1" value="0" style="width:100%;" oninput="applyFineSliders()">
+      <div class="row" style="margin-top:6px;">
+        <button class="btn" style="padding:4px 9px; font-size:0.74rem;" onclick="bakeFineSliders()">✓ Lock Sliders</button>
+        <button class="btn" style="padding:4px 9px; font-size:0.74rem;" id="btnSetFloorY" onclick="startFloorHeightPick()">📍 Set Floor Y=0</button>
+        <button class="btn" style="padding:4px 9px; font-size:0.74rem;" id="btnClipFloor" onclick="toggleFloorClip()">✂️ Hide Below Floor</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="step-box">
+    <strong>Step 2: 2-Click Auto-Scale (Exact Meters)</strong>
+    <p>Click "Pick 2 Scale Points", tap both ends of a known real object (e.g., 0.90 m), then click Apply.</p>
+    <div class="row">
+      <button class="btn amber" id="btnPickScale" onclick="startScalePick()">📏 Pick 2 Scale Points</button>
+    </div>
+    <div class="row" style="margin-top:8px;">
+      <label style="font-size:0.78rem; color:var(--muted);">Real length (m):</label>
+      <input type="number" id="knownMeters" value="0.90" step="0.05" min="0.01">
+      <button class="btn green" onclick="applyCalibrationScale()">Apply</button>
+    </div>
+    <div id="scalePickInfo" style="font-size:0.76rem; color:var(--accent); margin-top:6px;"></div>
+  </div>
+
+  <div class="step-box">
+    <strong>Step 3: Save for GitHub Pages / Student iPads</strong>
+    <p>Click Copy below, then replace <code>SAVED_CALIBRATION</code> in this HTML file so every iPad opens pre-leveled &amp; pre-scaled!</p>
+    <button class="btn green" style="width:100%; justify-content:center;" onclick="copyCalibration()">📋 Copy Calibration Code</button>
+    <textarea id="calibOutput" readonly placeholder="Calibration JSON will appear here..."></textarea>
+  </div>
+</div>
+
+<!-- INITIAL OVERLAY (AUTO-HIDES IF ./entrance.glb EXISTS) -->
+<div class="overlay" id="loadOverlay">
+  <div class="drop-card">
+    <h2>📂 Load Your Exported <code>.glb</code> Model</h2>
+    <p>
+      Export from RealityScan as <strong>.glb</strong> (recommended: <strong>50,000 triangles</strong> + <strong>2K texture</strong> for iPad 6th Gen).<br><br>
+      To auto-load on GitHub Pages, name your file <strong><code>entrance.glb</code></strong> in the same folder as this HTML file!
+    </p>
+    <button class="btn active" style="font-size:0.95rem; padding:11px 20px;" onclick="document.getElementById('fileInput').click()">
+      Choose .glb File from Computer
+    </button>
+  </div>
+</div>
+
+<input type="file" id="fileInput" accept=".glb,.gltf" style="display:none;" onchange="handleFileSelect(event)">
+
+<!-- Classic UMD Three.js r147 — works on ALL iPad 6th Gen iPadOS versions (14/15/16/17) without importmap -->
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
+
+<script>
+// =========================================================================
+// TEACHER: PASTE YOUR COPIED CALIBRATION OBJECT HERE BEFORE UPLOADING TO GITHUB
+// =========================================================================
+const DEFAULT_GLB_URL = './entrance.glb';
+const SAVED_CALIBRATION = {"quat":[-0.70117,0.02316,0.026878,-0.71211],"scale":0.111788,"posY":10.3919,"clipFloor":false};
+// Example after calibration:
+// const SAVED_CALIBRATION = { quat: [0, 0, 0, 1], scale: 1.0 };
+// =========================================================================
+
+let scene, camera, renderer, controls, groundGrid;
+let modelPivot = null;      // Holds rotation + scale + posY calibration
+let rawModelGroup = null;   // Holds centered original GLB
+let pickableMeshes = [];
+let appMode = 'orbit';      // 'orbit' | 'measure' | 'calib_up' | 'calib_level' | 'calib_scale' | 'calib_floor'
+let studentScaleDenom = 50; // 50 or 100
+let baseQuat = new THREE.Quaternion();
+let floorClipEnabled = false;
+const floorClipPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.35);
+
+// Measurement & Calibration points
+let measurePts = [];
+let measureMarkers = [];
+let measureLine = null;
+let upPts = [];
+let upMarkers = [];
+let levelPts = [];
+let levelMarkers = [];
+let scalePts = [];
+let scaleMarkers = [];
+
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+let pointerDownPos = { x: 0, y: 0 };
+
+function initThree() {
+  const wrap = document.getElementById('canvasWrap');
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0b1120);
+
+  camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.05, 5000);
+  camera.position.set(10, 8, 14);
+
+  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'default' });
+  // Cap DPR at 1.5 so iPad 6th Gen (2 GB RAM) stays fast & never crashes
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.localClippingEnabled = true;
+  wrap.appendChild(renderer.domElement);
+
+  // Neutral bright lighting for photogrammetry textures
+  scene.add(new THREE.AmbientLight(0xffffff, 0.95));
+  const dir1 = new THREE.DirectionalLight(0xffffff, 0.65);
+  dir1.position.set(15, 30, 20);
+  scene.add(dir1);
+  const dir2 = new THREE.DirectionalLight(0xffffff, 0.35);
+  dir2.position.set(-15, 10, -20);
+  scene.add(dir2);
+
+  // Reference ground grid (1 square = 1 meter)
+  groundGrid = new THREE.GridHelper(40, 40, 0x38bdf8, 0x1e293b);
+  groundGrid.position.y = 0;
+  scene.add(groundGrid);
+
+  controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.maxDistance = 500;
+  controls.minDistance = 0.3;
+
+  // Pointer tap detection (distinguishes clean tap from drag/orbit)
+  renderer.domElement.addEventListener('pointerdown', (e) => {
+    pointerDownPos = { x: e.clientX, y: e.clientY };
+  });
+  renderer.domElement.addEventListener('pointerup', (e) => {
+    const dx = e.clientX - pointerDownPos.x;
+    const dy = e.clientY - pointerDownPos.y;
+    if (Math.hypot(dx, dy) < 8 && appMode !== 'orbit') {
+      handleTapOnModel(e.clientX, e.clientY);
+    }
+  });
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  animate();
+  tryAutoLoadDefault();
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+function tryAutoLoadDefault() {
+  // Only attempt fetch when served over http(s) (e.g., GitHub Pages)
+  if (location.protocol === 'http:' || location.protocol === 'https:') {
+    document.getElementById('modelInfo').textContent = 'Checking for ' + DEFAULT_GLB_URL + '...';
+    const loader = new THREE.GLTFLoader();
+    loader.load(
+      DEFAULT_GLB_URL,
+      (gltf) => onModelLoaded(gltf, 'entrance.glb'),
+      (xhr) => {
+        if (xhr.total) {
+          const pct = Math.round((xhr.loaded / xhr.total) * 100);
+          document.getElementById('modelInfo').textContent = `Loading model... ${pct}%`;
+        }
+      },
+      () => {
+        document.getElementById('modelInfo').textContent = 'Click "Load .glb" to open a model';
+      }
+    );
+  }
+}
+
+function handleFileSelect(ev) {
+  const file = ev.target.files && ev.target.files[0];
+  if (!file) return;
+  document.getElementById('modelInfo').textContent = 'Loading ' + file.name + '...';
+  const url = URL.createObjectURL(file);
+  const loader = new THREE.GLTFLoader();
+  loader.load(
+    url,
+    (gltf) => {
+      onModelLoaded(gltf, file.name);
+      URL.revokeObjectURL(url);
+    },
+    undefined,
+    (err) => {
+      alert('Could not load .glb file: ' + err.message);
+      URL.revokeObjectURL(url);
+    }
+  );
+}
+
+function onModelLoaded(gltf, label) {
+  // Clean previous model
+  if (modelPivot) scene.remove(modelPivot);
+  clearMeasure();
+  clearTempMarkers();
+
+  const root = gltf.scene;
+  pickableMeshes = [];
+  let triCount = 0;
+
+  root.traverse((obj) => {
+    if (obj.isMesh) {
+      obj.material.side = THREE.DoubleSide;
+      pickableMeshes.push(obj);
+      const geom = obj.geometry;
+      if (geom.index) triCount += geom.index.count / 3;
+      else if (geom.attributes.position) triCount += geom.attributes.position.count / 3;
+    }
+  });
+
+  // Auto-center bounding box to (0,0,0) — fixes huge GPS/ECEF coordinates automatically!
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root);
+  const center = box.getCenter(new THREE.Vector3());
+  rawModelGroup = new THREE.Group();
+  root.position.sub(center);
+  rawModelGroup.add(root);
+
+  modelPivot = new THREE.Group();
+  modelPivot.add(rawModelGroup);
+  scene.add(modelPivot);
+
+  // Apply saved teacher calibration if present
+  if (SAVED_CALIBRATION && SAVED_CALIBRATION.quat && SAVED_CALIBRATION.scale) {
+    modelPivot.quaternion.set(...SAVED_CALIBRATION.quat);
+    baseQuat.copy(modelPivot.quaternion);
+    const s = SAVED_CALIBRATION.scale;
+    modelPivot.scale.set(s, s, s);
+    if (typeof SAVED_CALIBRATION.posY === 'number') {
+      modelPivot.position.y = SAVED_CALIBRATION.posY;
+    } else {
+      snapModelOntoGround();
+    }
+    if (SAVED_CALIBRATION.clipFloor) {
+      floorClipEnabled = true;
+      applyFloorClipState();
+    }
+  } else {
+    baseQuat.identity();
+    snapModelOntoGround();
+  }
+  resetFineSliders();
+  resetCamera();
+  document.getElementById('loadOverlay').classList.add('hidden');
+  document.getElementById('modelInfo').textContent =
+    `${label} · ${Math.round(triCount / 1000)}k tris` + (SAVED_CALIBRATION ? ' · ✓ Calibrated' : ' · Uncalibrated');
+  showToast('Model loaded! (' + Math.round(triCount / 1000) + 'k triangles)');
+}
+
+function snapModelOntoGround() {
+  if (!modelPivot) return;
+  modelPivot.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(modelPivot);
+  if (!box.isEmpty()) {
+    modelPivot.position.y -= box.min.y;
+  }
+}
+
+function resetCamera() {
+  if (!modelPivot) return;
+  modelPivot.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(modelPivot);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  const maxDim = Math.max(size.x, size.y, size.z, 2);
+
+  controls.target.copy(center);
+  camera.position.set(center.x + maxDim * 0.6, center.y + maxDim * 0.55, center.z + maxDim * 1.15);
+  camera.near = Math.max(0.02, maxDim / 500);
+  camera.far = Math.max(500, maxDim * 30);
+  camera.updateProjectionMatrix();
+  controls.update();
+}
+
+// ===== MODE & STUDENT MEASURING =====
+function setMode(m) {
+  appMode = m;
+  document.getElementById('btnOrbit').classList.toggle('active', m === 'orbit');
+  document.getElementById('btnMeasure').classList.toggle('active', m === 'measure');
+  document.getElementById('btnPickUp').classList.toggle('active', m === 'calib_up');
+  document.getElementById('btnPickLevel').classList.toggle('active', m === 'calib_level');
+  document.getElementById('btnPickScale').classList.toggle('active', m === 'calib_scale');
+  document.getElementById('btnSetFloorY').classList.toggle('active', m === 'calib_floor');
+
+  const st = document.getElementById('measureStatus');
+  if (m === 'orbit') st.textContent = 'Orbit Mode: 1 finger rotate, 2 fingers zoom/pan.';
+  else if (m === 'measure') st.textContent = 'Measure Mode: Tap Point A, then tap Point B on the model.';
+  else if (m === 'calib_up') st.textContent = `Upright Mode: Tap BOTTOM then TOP of a vertical wall edge (${upPts.length}/2).`;
+  else if (m === 'calib_level') st.textContent = `Level Mode: Tap 3 points on the flat entrance ground (${levelPts.length}/3).`;
+  else if (m === 'calib_scale') st.textContent = `Scale Mode: Tap 2 ends of a known real object (${scalePts.length}/2).`;
+  else if (m === 'calib_floor') st.textContent = 'Floor Height Mode: Tap 1 spot on the entrance ground to set Y = 0.';
+}
+
+function toggleModelScale() {
+  studentScaleDenom = studentScaleDenom === 50 ? 100 : 50;
+  document.getElementById('btnScale').textContent = 'Scale 1:' + studentScaleDenom;
+  updateMeasureReadout();
+}
+
+function handleTapOnModel(clientX, clientY) {
+  if (!pickableMeshes.length) return;
+  pointer.x = (clientX / window.innerWidth) * 2 - 1;
+  pointer.y = -(clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects(pickableMeshes, false);
+  if (!hits.length) return;
+  const pt = hits[0].point.clone();
+
+  if (appMode === 'measure') {
+    if (measurePts.length >= 2) clearMeasure();
+    measurePts.push(pt);
+    addSphereMarker(pt, measurePts.length === 1 ? 0x38bdf8 : 0x34d399, measureMarkers);
+    if (measurePts.length === 1) {
+      document.getElementById('measureStatus').textContent = 'Point A placed! Now tap Point B.';
+    } else {
+      drawMeasureLine(measurePts[0], measurePts[1]);
+      updateMeasureReadout();
+      document.getElementById('measureStatus').textContent = 'Measured! Tap anywhere to start a new measurement.';
+    }
+  } else if (appMode === 'calib_up') {
+    upPts.push(pt);
+    addSphereMarker(pt, upPts.length === 1 ? 0x34d399 : 0x38bdf8, upMarkers);
+    if (upPts.length === 1) {
+      document.getElementById('measureStatus').textContent = 'Bottom picked! Now tap the TOP of that same vertical wall edge.';
+    } else {
+      applyTwoPointUpright(upPts[0], upPts[1]);
+      clearTempMarkers();
+      setMode('orbit');
+    }
+  } else if (appMode === 'calib_level') {
+    levelPts.push(pt);
+    addSphereMarker(pt, 0xfbbf24, levelMarkers);
+    document.getElementById('measureStatus').textContent = `Level Mode: ${levelPts.length}/3 floor points picked.`;
+    if (levelPts.length === 3) {
+      applyThreePointLevel(levelPts[0], levelPts[1], levelPts[2]);
+      clearTempMarkers();
+      setMode('orbit');
+    }
+  } else if (appMode === 'calib_floor') {
+    modelPivot.position.y -= pt.y;
+    updateCalibrationText();
+    setMode('orbit');
+    showToast('✓ Ground set to Y = 0! Try "Hide Below Floor" to trim junk.');
+  } else if (appMode === 'calib_scale') {
+    if (scalePts.length >= 2) clearTempMarkers();
+    scalePts.push(pt);
+    addSphereMarker(pt, 0xf87171, scaleMarkers);
+    if (scalePts.length === 2) {
+      const d = scalePts[0].distanceTo(scalePts[1]);
+      document.getElementById('scalePickInfo').textContent =
+        `Picked distance = ${d.toFixed(3)} current units. Enter real meters & click Apply!`;
+      document.getElementById('measureStatus').textContent = '2 scale points picked! Enter real meters in Setup panel & click Apply.';
+    } else {
+      document.getElementById('measureStatus').textContent = 'Scale point 1 picked! Tap point 2.';
+    }
+  }
+}
+
+function getMarkerRadius() {
+  if (!modelPivot) return 0.1;
+  const box = new THREE.Box3().setFromObject(modelPivot);
+  const maxDim = Math.max(box.getSize(new THREE.Vector3()).length(), 1);
+  return maxDim * 0.008;
+}
+
+function addSphereMarker(pt, hexColor, list) {
+  const geom = new THREE.SphereGeometry(getMarkerRadius(), 14, 14);
+  const mat = new THREE.MeshBasicMaterial({ color: hexColor, depthTest: false });
+  const m = new THREE.Mesh(geom, mat);
+  m.position.copy(pt);
+  m.renderOrder = 999;
+  scene.add(m);
+  list.push(m);
+}
+
+function drawMeasureLine(a, b) {
+  if (measureLine) scene.remove(measureLine);
+  const geom = new THREE.BufferGeometry().setFromPoints([a, b]);
+  const mat = new THREE.LineBasicMaterial({ color: 0x38bdf8, depthTest: false });
+  measureLine = new THREE.Line(geom, mat);
+  measureLine.renderOrder = 998;
+  scene.add(measureLine);
+}
+
+function clearMeasure() {
+  measurePts = [];
+  measureMarkers.forEach(m => scene.remove(m));
+  measureMarkers = [];
+  if (measureLine) { scene.remove(measureLine); measureLine = null; }
+  ['out3d','outHoriz','outVert'].forEach(id => document.getElementById(id).textContent = '-- m');
+  ['out3dCm','outHorizCm','outVertCm'].forEach(id => document.getElementById(id).textContent = '-- cm');
+}
+
+function clearTempMarkers() {
+  upPts = [];
+  levelPts = [];
+  scalePts = [];
+  upMarkers.forEach(m => scene.remove(m)); upMarkers = [];
+  levelMarkers.forEach(m => scene.remove(m)); levelMarkers = [];
+  scaleMarkers.forEach(m => scene.remove(m)); scaleMarkers = [];
+}
+
+function updateMeasureReadout() {
+  if (measurePts.length < 2) return;
+  const a = measurePts[0], b = measurePts[1];
+  const d3 = a.distanceTo(b);
+  const dh = Math.hypot(b.x - a.x, b.z - a.z);
+  const dv = Math.abs(b.y - a.y);
+  const cmMult = 100 / studentScaleDenom;
+
+  document.getElementById('out3d').textContent = d3.toFixed(2) + ' m';
+  document.getElementById('out3dCm').textContent = (d3 * cmMult).toFixed(1) + ' cm';
+  document.getElementById('outHoriz').textContent = dh.toFixed(2) + ' m';
+  document.getElementById('outHorizCm').textContent = (dh * cmMult).toFixed(1) + ' cm';
+  document.getElementById('outVert').textContent = dv.toFixed(2) + ' m';
+  document.getElementById('outVertCm').textContent = (dv * cmMult).toFixed(1) + ' cm';
+}
+
+// ===== TEACHER CALIBRATION (2-CLICK UPRIGHT, SLIDERS, FLOOR CLIP & 2-CLICK SCALE) =====
+function toggleTeacherDrawer() {
+  document.getElementById('teacherDrawer').classList.toggle('open');
+}
+
+function startUpPick() {
+  bakeFineSliders();
+  clearTempMarkers();
+  setMode('calib_up');
+}
+
+function startLevelPick() {
+  bakeFineSliders();
+  clearTempMarkers();
+  setMode('calib_level');
+}
+
+function startFloorHeightPick() {
+  clearTempMarkers();
+  setMode('calib_floor');
+}
+
+function startScalePick() {
+  bakeFineSliders();
+  clearTempMarkers();
+  setMode('calib_scale');
+}
+
+function applyTwoPointUpright(pBottom, pTop) {
+  const dir = new THREE.Vector3().subVectors(pTop, pBottom).normalize();
+  if (dir.lengthSq() < 0.0001) {
+    showToast('Pick 2 distinct points (Bottom then Top)!');
+    return;
+  }
+  const up = new THREE.Vector3(0, 1, 0);
+  const qAlign = new THREE.Quaternion().setFromUnitVectors(dir, up);
+  modelPivot.quaternion.premultiply(qAlign);
+  // Shift the clicked bottom wall point straight onto Y = 0!
+  const localBottom = pBottom.clone().sub(modelPivot.position);
+  localBottom.applyQuaternion(qAlign);
+  modelPivot.position.y = -localBottom.y;
+
+  baseQuat.copy(modelPivot.quaternion);
+  resetFineSliders();
+  resetCamera();
+  updateCalibrationText();
+  showToast('✓ Snapped upright! Fine-tune with sliders if needed.');
+}
+
+function applyThreePointLevel(p1, p2, p3) {
+  const v1 = new THREE.Vector3().subVectors(p2, p1);
+  const v2 = new THREE.Vector3().subVectors(p3, p1);
+  const normal = new THREE.Vector3().crossVectors(v1, v2).normalize();
+  if (normal.lengthSq() < 0.0001) {
+    showToast('Points were in a straight line — pick 3 spread-out floor points!');
+    return;
+  }
+  const toCam = new THREE.Vector3().subVectors(camera.position, p1);
+  if (normal.dot(toCam) < 0) normal.negate();
+
+  const up = new THREE.Vector3(0, 1, 0);
+  const qAlign = new THREE.Quaternion().setFromUnitVectors(normal, up);
+  modelPivot.quaternion.premultiply(qAlign);
+  const localP1 = p1.clone().sub(modelPivot.position);
+  localP1.applyQuaternion(qAlign);
+  modelPivot.position.y = -localP1.y;
+
+  baseQuat.copy(modelPivot.quaternion);
+  resetFineSliders();
+  resetCamera();
+  updateCalibrationText();
+  showToast('✓ Floor leveled! Use "Flip 180°" if upside down.');
+}
+
+function nudgeRot(axis, deg) {
+  if (!modelPivot) return;
+  bakeFineSliders();
+  const vec = axis === 'x' ? new THREE.Vector3(1,0,0) : axis === 'z' ? new THREE.Vector3(0,0,1) : new THREE.Vector3(0,1,0);
+  const q = new THREE.Quaternion().setFromAxisAngle(vec, THREE.MathUtils.degToRad(deg));
+  modelPivot.quaternion.premultiply(q);
+  baseQuat.copy(modelPivot.quaternion);
+  updateCalibrationText();
+}
+
+function flipUpsideDown() {
+  nudgeRot('x', 180);
+  resetCamera();
+}
+
+function resetFineSliders() {
+  document.getElementById('slX').value = 0;
+  document.getElementById('slZ').value = 0;
+  document.getElementById('slY').value = 0;
+  document.getElementById('lblFineX').textContent = '0°';
+  document.getElementById('lblFineZ').textContent = '0°';
+  document.getElementById('lblFineY').textContent = '0°';
+}
+
+function applyFineSliders() {
+  if (!modelPivot) return;
+  const rx = parseFloat(document.getElementById('slX').value) || 0;
+  const rz = parseFloat(document.getElementById('slZ').value) || 0;
+  const ry = parseFloat(document.getElementById('slY').value) || 0;
+  document.getElementById('lblFineX').textContent = rx + '°';
+  document.getElementById('lblFineZ').textContent = rz + '°';
+  document.getElementById('lblFineY').textContent = ry + '°';
+
+  const euler = new THREE.Euler(
+    THREE.MathUtils.degToRad(rx),
+    THREE.MathUtils.degToRad(ry),
+    THREE.MathUtils.degToRad(rz),
+    'YXZ'
+  );
+  const qFine = new THREE.Quaternion().setFromEuler(euler);
+  modelPivot.quaternion.copy(baseQuat).premultiply(qFine);
+  updateCalibrationText();
+}
+
+function bakeFineSliders() {
+  if (!modelPivot) return;
+  baseQuat.copy(modelPivot.quaternion);
+  resetFineSliders();
+  updateCalibrationText();
+}
+
+function toggleFloorClip() {
+  floorClipEnabled = !floorClipEnabled;
+  applyFloorClipState();
+  updateCalibrationText();
+}
+
+function applyFloorClipState() {
+  document.getElementById('btnClipFloor').classList.toggle('active', floorClipEnabled);
+  pickableMeshes.forEach(m => {
+    m.material.clippingPlanes = floorClipEnabled ? [floorClipPlane] : [];
+    m.material.needsUpdate = true;
+  });
+}
+
+function applyCalibrationScale() {
+  if (!modelPivot || scalePts.length < 2) {
+    showToast('Pick 2 scale points on the model first!');
+    return;
+  }
+  const realM = parseFloat(document.getElementById('knownMeters').value);
+  if (!realM || realM <= 0) return;
+  const curDist = scalePts[0].distanceTo(scalePts[1]);
+  if (curDist <= 0.00001) return;
+
+  const factor = realM / curDist;
+  modelPivot.scale.multiplyScalar(factor);
+  modelPivot.position.y *= factor;
+  clearTempMarkers();
+  clearMeasure();
+  resetCamera();
+  updateCalibrationText();
+  setMode('measure');
+  showToast(`✓ Rescaled! Known length is now ${realM.toFixed(2)} m.`);
+}
+
+function updateCalibrationText() {
+  if (!modelPivot) return;
+  const q = modelPivot.quaternion;
+  const s = modelPivot.scale.x;
+  const obj = {
+    quat: [+q.x.toFixed(6), +q.y.toFixed(6), +q.z.toFixed(6), +q.w.toFixed(6)],
+    scale: +s.toFixed(6),
+    posY: +modelPivot.position.y.toFixed(4),
+    clipFloor: floorClipEnabled
+  };
+  document.getElementById('calibOutput').value = 'const SAVED_CALIBRATION = ' + JSON.stringify(obj) + ';';
+}
+
+function copyCalibration() {
+  updateCalibrationText();
+  const ta = document.getElementById('calibOutput');
+  ta.select();
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(ta.value).then(() => showToast('✓ Copied! Paste into SAVED_CALIBRATION.'));
+  } else {
+    document.execCommand('copy');
+    showToast('✓ Copied! Paste into SAVED_CALIBRATION.');
+  }
+}
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(window._toastT);
+  window._toastT = setTimeout(() => { el.style.display = 'none'; }, 3200);
+}
+
+initThree();
+</script>
+</body>
+</html>
